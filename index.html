@@ -161,7 +161,29 @@ aside{display:flex;flex-direction:column;gap:16px}
 .radio{display:flex;gap:10px;flex-wrap:wrap}
 .radio label{display:flex;gap:8px;align-items:center;border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer;font-weight:500}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+[hidden]{display:none!important}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.tabs button{font:700 15px "Noto Sans KR";border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:99px;padding:8px 18px;min-height:44px;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dsteps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:12px 18px 0}
+.dsteps button{font:500 13px/1.35 "Noto Sans KR";border:1.5px solid var(--line);background:var(--bg);color:var(--soft);border-radius:12px;padding:8px 6px;min-height:54px;cursor:pointer}
+.dsteps button b{display:block;font-size:15px;color:var(--ink)}
+.dsteps button[aria-pressed=true]{border-color:var(--red);background:var(--pan)}
+.dhelp{margin:10px 18px 0;font-size:14px;color:var(--soft)}
+.msg.mine{background:var(--me);color:#fff;align-self:flex-end;border-top-right-radius:4px}
+.msg.mine .r,.msg.mine .who{color:rgba(255,255,255,.78)}
+.msg.mine .tr{border-top-color:rgba(255,255,255,.35)}
+.msg.mine .say{background:#fff;color:#18225a}
+.msg.now{outline:3px solid var(--red);outline-offset:2px}
+.msg .ask{font-size:18px;line-height:1.45}
+.dctl{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 18px 16px;border-top:1px solid var(--line)}
+.dctl .row{justify-content:center;margin-top:0}
+.dctl form{display:flex;gap:8px;width:100%;max-width:520px}
+.dctl input{flex:1;min-width:0;font:17px "Noto Sans JP","Noto Sans KR";padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+.dres{text-align:center;font-size:15px}
+.dres b{font-size:22px;margin-right:6px}
 @media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.log{max-height:none}}
+@media(max-width:600px){.dsteps,.dctl{padding-left:12px;padding-right:12px}.dhelp{margin-left:12px;margin-right:12px}.dsteps button b{font-size:14px}}
 @media(max-width:600px){.msg{max-width:94%}.msg .t{font-size:18px}.chead{padding:12px 14px}.log,.hints,.bar,.foot{padding-left:12px;padding-right:12px}}
 @media(prefers-reduced-motion:reduce){.dot{transition:none}.big.on{animation:none}}
 </style>
@@ -177,7 +199,21 @@ aside{display:flex;flex-direction:column;gap:16px}
 </header>
 <div id="warns"></div>
 <nav class="route" aria-label="장면 노선도"><div class="track" id="track"></div></nav>
+<div class="tabs" role="group" aria-label="연습 방식">
+  <button type="button" id="tabChat" aria-pressed="true">대화 연습</button>
+  <button type="button" id="tabDrill" aria-pressed="false">대화문 역할 연습</button>
+</div>
 <div class="main">
+  <section class="chat" id="drill" hidden>
+    <div class="chead">
+      <div><h2 id="dTitle"></h2><small id="dSub"></small></div>
+      <div class="tg"><button id="dSwap" type="button" data-d="swap" aria-pressed="false">역할 바꾸기</button></div>
+    </div>
+    <div class="dsteps" id="dSteps"></div>
+    <p class="dhelp" id="dHelp"></p>
+    <div class="log" id="dLog" aria-live="polite"></div>
+    <div class="dctl" id="dCtl"></div>
+  </section>
   <section class="chat" id="chat">
     <div class="chead">
       <div><h2 id="sTitle"></h2><small id="sSub"></small></div>
@@ -366,7 +402,7 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v)
 let cfg=Object.assign({mode:"practice",key:"",model:DEFAULT_MODEL,voice:"",rate:0.9},store.get("jtw-cfg",{}));
 let scores=store.get("jtw-scores",{});
 let notes=store.get("jtw-notes",[]);
-let view=Object.assign({r:true,t:true,v:false},store.get("jtw-view",{}));
+let view=Object.assign({r:true,t:true,v:false,tab:"chat"},store.get("jtw-view",{}));
 let phScore=store.get("jtw-ph",{});
 let st=null,busy=false,rec=null,recKind="",voices=[];
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition||null;
@@ -417,24 +453,28 @@ function unlockTTS(){
   if(unlocked||!TTS)return;unlocked=true;
   try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;u.lang="ja-JP";speechSynthesis.speak(u)}catch(e){}
 }
-function speak(text){
-  if(!TTS||!text)return;
+function speak(text,onEnd){
+  /* onEnd: 다 읽은 뒤(또는 실패 시) 한 번 부른다. 안드로이드에서 끝 신호가 안 올 때를 대비해 예상 시간 뒤에도 부른다. */
+  let fired=false,ft=0;const fire=()=>{if(fired)return;fired=true;clearTimeout(ft);if(onEnd)onEnd()};
+  if(!TTS||!text){if(onEnd)setTimeout(fire,600);return}
   const run=()=>{
     try{
       const u=new SpeechSynthesisUtterance(text);
       u.lang="ja-JP";u.rate=+cfg.rate||0.9;u.volume=1;
       const v=pickVoice();if(v)u.voice=v;
       u.onstart=()=>{ttsState="재생 중";ttsErr="";renderDiag()};
-      u.onend=()=>{ttsState="재생 완료";renderDiag()};
+      u.onend=()=>{ttsState="재생 완료";renderDiag();fire()};
       u.onerror=e=>{
-        if(e.error==="interrupted"||e.error==="canceled")return;
+        if(e.error==="interrupted"||e.error==="canceled"){fired=true;clearTimeout(ft);return}
+        setTimeout(fire,300);
         ttsState="실패";ttsErr=e.error||"알 수 없음";renderDiag();
         tell(e.error==="not-allowed"?"소리 재생이 막혔어요. 화면을 한 번 누른 뒤 ▶를 다시 눌러 주세요.":e.error==="synthesis-unavailable"||e.error==="language-unavailable"||e.error==="voice-unavailable"?"일본어 음성을 쓸 수 없어요. 설정 화면의 안내를 확인해 주세요.":"음성 재생 오류("+ttsErr+"). ▶를 다시 눌러 주세요.");
       };
       curU=u; /* 안드로이드 크롬은 참조가 없으면 재생 도중 끊길 수 있다 */
       ttsState="준비";speechSynthesis.speak(u);
       if(speechSynthesis.paused)speechSynthesis.resume();
-    }catch(e){ttsState="실패";ttsErr=String(e&&e.message||e);renderDiag()}
+      if(onEnd)ft=setTimeout(fire,2500+text.length*260/(+cfg.rate||0.9));
+    }catch(e){ttsState="실패";ttsErr=String(e&&e.message||e);renderDiag();fire()}
   };
   /* 안드로이드 크롬은 cancel() 직후의 speak()를 버리는 경우가 있어 잠깐 기다린다.
      음성 인식이 막 끝났을 때도 마이크가 오디오를 놓을 때까지 기다린다. */
@@ -465,6 +505,7 @@ function renderMic(){
   const on=!!rec;
   $("bigMic").classList.toggle("on",on&&recKind==="talk");$("bigMic").innerHTML=on&&recKind==="talk"?"듣는 중…<br>멈추기":"눌러서<br>말하기";
   $("mic").classList.toggle("on",on&&recKind==="type");$("mic").textContent=on&&recKind==="type"?"멈추기":"말하기";
+  const dm=$("dMic");if(dm){const o=on&&recKind==="drill";dm.classList.toggle("on",o);dm.innerHTML=o?"듣는 중…<br>멈추기":dm.dataset.label||"눌러서<br>말하기"}
   document.querySelectorAll(".rep").forEach(b=>{const on2=on&&recKind==="ph"+b.dataset.rep;b.classList.toggle("on",on2);b.textContent=on2?"듣는 중":"따라 말하기"});
 }
 function startRec(kind,onText,onDone){
@@ -546,7 +587,7 @@ function renderHints(show){
 function renderNotes(){
   $("notes").innerHTML=notes.length?notes.map((n,i)=>`<div class="note"><button class="x" data-del="${i}" aria-label="삭제">삭제</button><div class="t ja">${esc(n.ja)} <button class="say" data-say="${esc(n.ja)}" aria-label="듣기">▶</button></div><div class="r">${esc(n.kana)}</div><div class="w">${esc(n.why)}</div></div>`).join(""):`<p class="empty">아직 저장한 표현이 없어요. 장면을 마치고 피드백에서 "노트에 저장"을 눌러 보세요.</p>`;
 }
-function all(){renderWarn();renderRoute();renderSide();renderLog();renderNotes();save()}
+function all(){renderWarn();renderRoute();renderSide();renderLog();renderNotes();renderDrill();save()}
 
 /* ---------- practice mode ---------- */
 function aiSay(line){st.log.push({who:"ai",ja:line[0],kana:line[1],ko:line[2]});if(view.v)speak(line[0])}
@@ -670,7 +711,131 @@ ${r.next?`<h3>다음 연습</h3><p>${esc(r.next)}</p>`:""}
   $("rep").dataset.fixes=JSON.stringify(r.fixes);
   all();
 }
-function go(i){if(rec)rec.abort();stopSpeak();st=fresh(i);renderHints(false);$("live").textContent="";all();$("dlg").classList.remove("open");if(view.v)speak(st.log[0].ja)}
+function go(i){if(rec)rec.abort();stopSpeak();st=fresh(i);drClear(1);renderHints(false);$("live").textContent="";all();$("dlg").classList.remove("open");if(view.v&&view.tab!=="drill")speak(st.log[0].ja)}
+
+/* ---------- dialogue role practice (대화문 역할 연습) ---------- */
+/* 장면 대본(상대 대사 + 모범 답안 + 마지막 인사)을 하나의 대화문으로 보고 3단계로 연습한다.
+   1 듣기: 전체를 차례로 읽어 준다. 2 따라 말하기: 내 차례에 모범 문장을 들려주고 따라 말한다.
+   3 외워서 말하기: 내 대사는 한국어 뜻만 보여 주고 일본어로 말하게 한다. 역할을 바꿔 상대 역할도 연습할 수 있다. */
+let drBest=store.get("jtw-drill",{});
+let dr={stage:1,swap:false,idx:-1,res:[],phase:"",said:"",sim:null,top:0,hint:false,msg:"",playing:false,score:0,tok:0};
+const DR_STAGES=[["듣기","대화 전체 듣기"],["따라 말하기","모범 문장 따라 하기"],["외워서 말하기","뜻만 보고 말하기"]];
+const DR_HELP=["대화 전체를 들으며 흐름을 익혀요. '전체 듣기'를 누르거나 문장마다 ▶를 눌러 보세요.",
+  "상대가 말하고 나면 내 차례에 모범 문장이 나와요. 듣고 그대로 따라 말하세요. 60% 이상 비슷하면 다음으로 넘어가요.",
+  "이번엔 내 대사의 일본어가 숨겨져요. 한국어 뜻만 보고 일본어로 말해 보세요. 막히면 '힌트 보기'를 누르세요."];
+function drClear(stage){
+  dr.tok++;if(rec&&recKind==="drill")rec.abort();stopSpeak();
+  Object.assign(dr,{stage:stage||dr.stage,idx:-1,res:[],phase:"",said:"",sim:null,top:0,hint:false,msg:"",playing:false});
+}
+function drLines(){
+  const s=SC[st.cur],L=[];
+  for(const t of s.turns){L.push([1,t.ai]);const o=t.ok[0];L.push([0,Array.isArray(o)?o:s.ph[o]])}
+  L.push([1,s.end]);
+  return L.map(([staff,l])=>({mine:dr.swap?!!staff:!staff,who:staff?s.role:s.me,ja:l[0],kana:l[1],ko:l[2]}));
+}
+function drLineHtml(x,i){
+  const cur=dr.stage>1&&i===dr.idx&&dr.phase!=="done",now=cur||(dr.stage===1&&dr.playing&&i===dr.idx);
+  const hide=dr.stage===3&&x.mine&&cur&&dr.phase!=="judged"&&!dr.hint;
+  const body=hide?`<div class="ask">「${esc(x.ko)}」</div><div class="r">일본어로 말해 보세요</div>`
+    :`<div class="t ja">${esc(x.ja)}<button class="say" data-say="${esc(x.ja)}" aria-label="듣기">▶</button></div><div class="r">${esc(x.kana)}</div><div class="tr">${esc(x.ko)}</div>`;
+  const r=cur&&dr.phase==="judged"?{said:dr.said,sim:dr.sim}:dr.res[i];
+  const extra=x.mine&&r?`<div class="sim">${r.said?`내 말: <span class="ja">${esc(r.said)}</span> · ${pct(r.sim)}% 일치`:"건너뜀"}</div>`:"";
+  return `<div class="msg ${x.mine?"mine":"ai"}${now?" now":""}"><div class="who">${esc(x.who)}${x.mine?" (나)":""}</div>${body}${extra}</div>`;
+}
+function drCtl(){
+  const recOn=rec&&recKind==="drill";
+  const mic=label=>SR?`<button type="button" class="big${recOn?" on":""}" id="dMic" data-d="mic" data-label="${label}">${recOn?"듣는 중…<br>멈추기":label}</button>`:"";
+  const typeF=`<form id="dForm"><input id="dInp" autocomplete="off" placeholder="${SR?"또는 일본어로 입력":"일본어로 입력하세요"}" aria-label="내 대사"><button class="btn">보내기</button></form>`;
+  const msg=dr.msg?`<p class="tip">${esc(dr.msg)}</p>`:"";
+  const B=(d,t,cls="btn ghost",n="")=>`<button type="button" class="${cls}" data-d="${d}"${n?` data-n="${n}"`:""}>${t}</button>`;
+  if(dr.stage===1)return `<div class="row">${dr.playing?B("stop","■ 멈추기","btn dark"):B("play","▶ 전체 듣기","btn")}${B("stage","2단계: 따라 말하기 →","btn ghost",2)}</div>`;
+  if(dr.phase==="")return `<div class="row">${B("start","시작하기","btn")}</div>`;
+  if(dr.phase==="them")return `<p class="tip">상대가 말하는 중…</p><div class="row">${B("themNext","기다리지 않고 넘어가기")}</div>`;
+  if(dr.phase==="wait")return `<div class="live ja" id="dLive"></div>${mic("눌러서<br>말하기")}${msg}<div class="row">${dr.stage===3&&!dr.hint?B("hint","힌트 보기"):""}${dr.stage===2?B("model","▶ 다시 듣기"):""}${B("skip","넘어가기")}</div>${typeF}`;
+  if(dr.phase==="judged"){
+    const ok=dr.sim>=PASS;
+    return `<div class="dres">${ok?`<b class="badge">${pct(dr.sim)}%</b>좋아요! 다음으로 넘어가요.`:`<b class="badge lo">${pct(dr.sim)}%</b>조금 달라요. 모범 문장을 듣고 다시 말해 보세요.`}</div>`+
+      (ok?`<div class="row">${B("next","다음 →","btn")}</div>`:`<div class="live ja" id="dLive"></div>${mic("다시<br>말하기")}${msg}<div class="row">${B("model","▶ 모범 문장 듣기")}${B("next","넘어가기")}</div>${typeF}`);
+  }
+  return `<div class="row">${B("again","다시 하기","btn")}${dr.stage<3?B("stage",`${dr.stage+1}단계로 →`,"btn ghost",dr.stage+1):B("swap2","역할 바꿔서 하기")}${B("scene","다음 장면 →")}</div>`;
+}
+function renderDrill(){
+  const on=view.tab==="drill";
+  $("chat").hidden=on;$("drill").hidden=!on;
+  $("tabChat").setAttribute("aria-pressed",!on);$("tabDrill").setAttribute("aria-pressed",on);
+  if(!on)return;
+  const s=SC[st.cur],L=drLines(),b=drBest[st.cur]||{};
+  $("dTitle").textContent=`${st.cur+1}. ${s.ko} · ${s.ja}`;
+  $("dSub").textContent=`대화문 역할 연습 · 나: ${dr.swap?s.role:s.me} / 상대: ${dr.swap?s.me:s.role}`;
+  $("dSwap").setAttribute("aria-pressed",dr.swap);
+  $("dSteps").innerHTML=DR_STAGES.map((x,i)=>{const k="s"+(i+1)+(dr.swap?"b":"");return `<button type="button" data-d="stage" data-n="${i+1}" aria-pressed="${dr.stage===i+1}"><b>${i+1}. ${x[0]}</b>${b[k]!=null?`<span class="badge${b[k]<PASS*100?" lo":""}">최고 ${b[k]}점</span>`:esc(x[1])}</button>`}).join("");
+  $("dHelp").textContent=DR_HELP[dr.stage-1];
+  const shown=dr.stage===1||dr.phase==="done"?L:L.slice(0,dr.idx+1);
+  const D=$("dLog");
+  D.innerHTML=shown.map(drLineHtml).join("")
+    +(dr.stage>1&&dr.phase===""?`<div class="sys">'시작하기'를 누르면 ${L[0].mine?"내가 먼저 말하는 차례로 시작해요.":"상대가 먼저 말해요. 내 차례가 되면 말해 주세요."}</div>`:"")
+    +(dr.phase==="done"?`<div class="sys"><b>대화 완료! ${dr.score}점</b><br>${dr.score>=85?"아주 자연스러웠어요.":dr.score>=60?"잘했어요. 점수가 낮은 문장만 다시 연습해 봐요.":"모범 문장을 여러 번 듣고 다시 해 봐요."}</div>`:"");
+  const n=D.querySelector(".now");
+  if(dr.stage===1){if(n)D.scrollTop=n.offsetTop-D.offsetTop-20;else if(!dr.playing)D.scrollTop=0}else D.scrollTop=D.scrollHeight;
+  $("dCtl").innerHTML=drCtl();
+}
+function drPlayAll(){
+  const L=drLines(),tok=++dr.tok;dr.playing=true;
+  const nx=i=>{if(tok!==dr.tok)return;if(i>=L.length){dr.playing=false;dr.idx=-1;renderDrill();return}dr.idx=i;renderDrill();speak(L[i].ja,()=>setTimeout(()=>nx(i+1),350))};
+  nx(0);
+}
+function drStep(){
+  const L=drLines(),tok=++dr.tok;dr.msg="";
+  if(dr.idx>=L.length){drDone();return}
+  const x=L[dr.idx];
+  if(!x.mine){dr.phase="them";renderDrill();speak(x.ja,()=>setTimeout(()=>{if(tok!==dr.tok)return;dr.idx++;drStep()},300));return}
+  Object.assign(dr,{phase:"wait",said:"",sim:null,top:0,hint:false});renderDrill();
+  if(dr.stage===2)speak(x.ja);
+}
+function drNext(){
+  const x=drLines()[dr.idx];
+  if(x&&x.mine)dr.res[dr.idx]=dr.said?{said:dr.said,sim:dr.top}:{said:"",sim:0};
+  dr.idx++;drStep();
+}
+function drAnswer(text){
+  text=String(text||"").trim();if(!text)return;
+  const x=drLines()[dr.idx];if(!x||!x.mine||(dr.phase!=="wait"&&dr.phase!=="judged"))return;
+  const v=sim(text,[x.ja,x.kana]);
+  Object.assign(dr,{said:text,sim:v,top:Math.max(dr.top,v),phase:"judged",msg:""});renderDrill();
+  if(v>=PASS){const tok=dr.tok;setTimeout(()=>{if(tok===dr.tok&&dr.phase==="judged")drNext()},1500)}
+}
+function drDone(){
+  const m=drLines().map((x,i)=>x.mine?(dr.res[i]?dr.res[i].sim:0):null).filter(v=>v!=null);
+  dr.phase="done";dr.score=pct(m.reduce((a,v)=>a+v,0)/Math.max(1,m.length));
+  const k="s"+dr.stage+(dr.swap?"b":""),b=drBest[st.cur]=drBest[st.cur]||{};
+  if(b[k]==null||dr.score>b[k])b[k]=dr.score;
+  store.set("jtw-drill",drBest);renderDrill();
+}
+function drMic(){
+  if(rec){rec.stop();return}
+  dr.msg="";const tok=dr.tok;
+  if(startRec("drill",t=>{const e=$("dLive");if(e)e.textContent=t},(text,err)=>{if(tok!==dr.tok)return;if(text)drAnswer(text);else{dr.msg=micMsg(err||"no-speech");renderDrill()}}))renderDrill();
+}
+$("drill").addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.say!=null){if(dr.stage===1&&dr.playing){dr.tok++;dr.playing=false;dr.idx=-1;renderDrill()}return} /* 소리는 아래 공통 처리에서 낸다 */
+  const d=b.dataset.d;if(!d)return;
+  if(d==="stage"){drClear(+b.dataset.n);renderDrill()}
+  else if(d==="play")drPlayAll();
+  else if(d==="stop"){drClear(1);renderDrill()}
+  else if(d==="start"||d==="again"){drClear(dr.stage);dr.idx=0;drStep()}
+  else if(d==="mic")drMic();
+  else if(d==="hint"){dr.hint=true;renderDrill()}
+  else if(d==="model"){const x=drLines()[dr.idx];if(x)speak(x.ja)}
+  else if(d==="skip"||d==="next")drNext();
+  else if(d==="themNext"){dr.idx++;stopSpeak();drStep()}
+  else if(d==="swap"){dr.swap=!dr.swap;drClear(dr.stage);renderDrill()}
+  else if(d==="swap2"){dr.swap=!dr.swap;drClear(2);renderDrill()}
+  else if(d==="scene")go((st.cur+1)%10);
+});
+$("drill").addEventListener("submit",e=>{e.preventDefault();const i=$("dInp");if(i){const v=i.value;i.value="";drAnswer(v)}});
+$("tabChat").onclick=()=>{drClear();view.tab="chat";all()};
+$("tabDrill").onclick=()=>{if(rec)rec.abort();drClear();view.tab="drill";all()};
 
 /* ---------- settings ---------- */
 function openSet(){
