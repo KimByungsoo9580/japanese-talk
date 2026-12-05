@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "일본 여행 회화 연습",
+  "short_name": "일본어 회화",
+  "description": "공항부터 관광지까지, 여행에서 만나는 10개 장면을 일본어로 듣고 말하며 연습하는 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#18225a",
+  "categories": ["education", "travel"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

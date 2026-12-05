@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>일본 여행 회화 연습</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#18225a">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="일본어 회화">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <script>
 /* 카카오톡 등 앱 내장 브라우저는 음성 인식/출력이 막혀 있어, 처음 열 때 한 번 외부 브라우저(크롬·사파리)로 넘긴다 */
 (function(){
@@ -165,7 +173,7 @@ aside{display:flex;flex-direction:column;gap:16px}
     <h1>일본 여행 회화 연습</h1>
     <p>공항부터 관광지까지, 여행에서 만나는 10개 장면을 일본어로 듣고 말해 보세요.</p>
   </div>
-  <div class="hr"><div class="prog" id="prog"></div><button class="btn ghost" id="openSet" type="button">설정</button></div>
+  <div class="hr"><div class="prog" id="prog"></div><button class="btn" id="installBtn" type="button" hidden>앱 설치</button><button class="btn ghost" id="openSet" type="button">설정</button></div>
 </header>
 <div id="warns"></div>
 <nav class="route" aria-label="장면 노선도"><div class="track" id="track"></div></nav>
@@ -730,6 +738,19 @@ $("mA").onchange=$("mP").onchange=()=>{$("keyFld").style.opacity=$("mA").checked
 for(const d of ["dlg","setDlg"])$(d).addEventListener("click",e=>{if(e.target.id===d)$(d).classList.remove("open")});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("dlg").classList.remove("open");$("setDlg").classList.remove("open")}});
 
+/* ---------- install as app (PWA) ---------- */
+let installEvt=null;
+const isStandalone=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+function renderInstall(){const ia=window.jtInApp||{};$("installBtn").hidden=isStandalone()||!!ia.inApp||!(installEvt||IS_IOS)}
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvt=e;renderInstall()});
+window.addEventListener("appinstalled",()=>{installEvt=null;renderInstall();tell("앱이 설치됐어요. 홈 화면의 '일본어 회화' 아이콘으로 열 수 있어요.")});
+$("installBtn").onclick=async()=>{
+  if(installEvt){const e=installEvt;installEvt=null;try{await e.prompt();await e.userChoice}catch(err){}renderInstall();return}
+  $("rep").innerHTML=`<h2>아이폰에 앱으로 설치하기</h2><ol><li>사파리 화면 아래(또는 위)의 <b>공유 버튼</b>(네모에서 화살표가 나오는 모양)을 누릅니다.</li><li>목록을 내려 <b>홈 화면에 추가</b>를 누릅니다.</li><li>오른쪽 위 <b>추가</b>를 누르면 홈 화면에 '일본어 회화' 아이콘이 생깁니다.</li></ol><p class="tip" style="text-align:left">크롬 앱에서 열었다면 주소창 오른쪽의 공유 버튼에서 같은 메뉴를 찾을 수 있어요.</p><div class="row"><button class="btn" id="close" type="button">확인</button></div>`;
+  $("dlg").classList.add("open");
+};
+if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register("sw.js").catch(()=>{});
+
 /* ---------- boot ---------- */
 st=store.get("jtw-state",null);
 if(!st||typeof st.cur!=="number"||!SC[st.cur]||!Array.isArray(st.log)||st.mode!==cfg.mode||!Array.isArray(st.res))st=fresh(0);
@@ -741,6 +762,7 @@ if(TTS){
   document.addEventListener("visibilitychange",()=>{if(document.hidden)stopSpeak()});
 }
 all();
+renderInstall();
 }
 </script>
 </body>
