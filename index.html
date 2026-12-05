@@ -355,27 +355,59 @@ function best(said,cands){let b={sim:-1,c:cands[0]};for(const c of cands){const 
 const pct=v=>Math.round(Math.max(0,v)*100);
 
 /* ---------- speech out ---------- */
+const IS_ANDROID=/android/i.test(navigator.userAgent),IS_IOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+const NO_JA_HELP=IS_ANDROID?"휴대폰에 일본어 음성 데이터가 없어요. 설정 > 일반 > 텍스트 음성 변환(TTS)에서 기본 엔진을 'Google 음성 인식 및 합성'으로 고르고, 옆의 톱니바퀴 > 음성 데이터 설치 > 일본어를 내려받은 뒤 이 페이지를 새로고침해 주세요. (삼성폰은 설정 > 일반 > 글자 크기/언어 및 입력 > 텍스트 음성 변환)"
+  :IS_IOS?"일본어 목소리가 없어요. 설정 > 손쉬운 사용 > 읽기 및 말하기 > 음성 > 일본어에서 목소리를 내려받은 뒤 새로고침해 주세요."
+  :"일본어 목소리가 없어요. Windows 설정 > 시간 및 언어 > 음성 > 음성 추가에서 일본어를 설치하거나 크롬을 사용해 주세요.";
+let allVoices=[],curU=null,ttsState="대기",ttsErr="",lastRecEnd=0,unlocked=false;
 function loadVoices(){
   if(!TTS)return;
-  voices=speechSynthesis.getVoices().filter(v=>/^ja/i.test(v.lang));
-  $("voice").innerHTML=voices.length?voices.map(v=>`<option value="${esc(v.name)}">${esc(v.name)}</option>`).join(""):`<option value="">일본어 목소리 없음</option>`;
+  allVoices=speechSynthesis.getVoices();
+  voices=allVoices.filter(v=>/^ja([-_]|$)/i.test(v.lang));
+  $("voice").innerHTML=voices.length?voices.map(v=>`<option value="${esc(v.name)}">${esc(v.name)}${v.localService?"":" (온라인)"}</option>`).join(""):`<option value="">일본어 목소리 없음</option>`;
   const v=pickVoice();if(v)$("voice").value=v.name;
-  $("voiceNote").textContent=voices.length?"Google 日本語 또는 Nanami처럼 자연스러운 목소리를 고르면 좋아요.":"이 PC에 일본어 목소리가 없어요. Windows 설정 > 시간 및 언어 > 음성 > 음성 추가에서 일본어를 설치하거나 크롬을 사용해 주세요.";
-  renderWarn();renderLog();
+  renderDiag();renderWarn();renderLog();
 }
 function pickVoice(){
-  return voices.find(v=>v.name===cfg.voice)||voices.find(v=>/google/i.test(v.name))||voices.find(v=>/natural|nanami/i.test(v.name))||voices[0]||null;
+  return voices.find(v=>v.name===cfg.voice)||voices.find(v=>/google/i.test(v.name))||voices.find(v=>/natural|nanami/i.test(v.name))||voices.find(v=>v.localService)||voices[0]||null;
+}
+function renderDiag(){
+  const v=pickVoice();
+  $("voiceNote").textContent=(voices.length?"Google 日本語 또는 Nanami처럼 자연스러운 목소리를 고르면 좋아요. ":NO_JA_HELP+" ")+
+    `[진단] 전체 목소리 ${allVoices.length}개 · 일본어 ${voices.length}개 · 사용: ${v?v.name+" ("+v.lang+")":"없음(기기 기본 목소리)"} · 상태: ${ttsState}${ttsErr?" · 마지막 오류: "+ttsErr:""}`;
+}
+/* 휴대폰 브라우저는 첫 터치 전에는 소리를 막으므로, 첫 터치 때 무음으로 한 번 재생해 둔다 */
+function unlockTTS(){
+  if(unlocked||!TTS)return;unlocked=true;
+  try{const u=new SpeechSynthesisUtterance(" ");u.volume=0;u.lang="ja-JP";speechSynthesis.speak(u)}catch(e){}
 }
 function speak(text){
   if(!TTS||!text)return;
-  try{
-    speechSynthesis.cancel();
-    const u=new SpeechSynthesisUtterance(text);
-    u.lang="ja-JP";u.rate=+cfg.rate||0.9;const v=pickVoice();if(v)u.voice=v;
-    speechSynthesis.speak(u);
-  }catch(e){}
+  const run=()=>{
+    try{
+      const u=new SpeechSynthesisUtterance(text);
+      u.lang="ja-JP";u.rate=+cfg.rate||0.9;u.volume=1;
+      const v=pickVoice();if(v)u.voice=v;
+      u.onstart=()=>{ttsState="재생 중";ttsErr="";renderDiag()};
+      u.onend=()=>{ttsState="재생 완료";renderDiag()};
+      u.onerror=e=>{
+        if(e.error==="interrupted"||e.error==="canceled")return;
+        ttsState="실패";ttsErr=e.error||"알 수 없음";renderDiag();
+        tell(e.error==="not-allowed"?"소리 재생이 막혔어요. 화면을 한 번 누른 뒤 ▶를 다시 눌러 주세요.":e.error==="synthesis-unavailable"||e.error==="language-unavailable"||e.error==="voice-unavailable"?"일본어 음성을 쓸 수 없어요. 설정 화면의 안내를 확인해 주세요.":"음성 재생 오류("+ttsErr+"). ▶를 다시 눌러 주세요.");
+      };
+      curU=u; /* 안드로이드 크롬은 참조가 없으면 재생 도중 끊길 수 있다 */
+      ttsState="준비";speechSynthesis.speak(u);
+      if(speechSynthesis.paused)speechSynthesis.resume();
+    }catch(e){ttsState="실패";ttsErr=String(e&&e.message||e);renderDiag()}
+  };
+  /* 안드로이드 크롬은 cancel() 직후의 speak()를 버리는 경우가 있어 잠깐 기다린다.
+     음성 인식이 막 끝났을 때도 마이크가 오디오를 놓을 때까지 기다린다. */
+  const busyNow=speechSynthesis.speaking||speechSynthesis.pending;
+  if(busyNow)speechSynthesis.cancel();
+  const wait=Math.max(busyNow?250:0,Date.now()-lastRecEnd<800?500:0);
+  if(wait)setTimeout(run,wait);else run();
 }
-function stopSpeak(){try{speechSynthesis.cancel()}catch(e){}}
+function stopSpeak(){try{if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel()}catch(e){}}
 
 /* ---------- speech in ---------- */
 function listen(onText,onDone){
@@ -383,7 +415,7 @@ function listen(onText,onDone){
   let fin="",mid="",err="";
   r.onresult=e=>{mid="";for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(x.isFinal)fin+=x[0].transcript;else mid+=x[0].transcript}onText((fin+mid).trim())};
   r.onerror=e=>{err=e.error};
-  r.onend=()=>{rec=null;recKind="";onDone((fin+mid).trim(),err);renderMic()};
+  r.onend=()=>{rec=null;recKind="";lastRecEnd=Date.now();onDone((fin+mid).trim(),err);renderMic()};
   r.start();rec=r;
 }
 function micMsg(err){
@@ -418,7 +450,8 @@ function renderWarn(){
   const w=[];
   if(location.protocol==="file:")w.push("파일을 직접 열었어요. 마이크가 막히거나 매번 허용을 물을 수 있어요. 같은 폴더의 start.bat으로 실행하는 것을 권장해요.");
   if(!SR)w.push("이 브라우저는 음성 인식(말하기)을 지원하지 않아요. 크롬이나 엣지에서 열어 주세요. 키보드 입력과 듣기는 사용할 수 있어요.");
-  if(TTS&&speechSynthesis.getVoices().length&&!voices.length)w.push("이 PC에 일본어 목소리가 없어 듣기가 어색할 수 있어요. 설정에서 안내를 확인해 주세요.");
+  if(TTS&&allVoices.length&&!voices.length)w.push(NO_JA_HELP);
+  if(!TTS)w.push("이 브라우저는 읽어 주기(음성 출력)를 지원하지 않아요. 크롬이나 사파리에서 열어 주세요.");
   if(cfg.mode==="ai"&&!cfg.key)w.push("AI 자유 대화 모드에는 API 키가 필요해요. 설정에서 키를 넣거나 연습 모드로 바꿔 주세요.");
   $("warns").innerHTML=w.map(x=>`<div class="warn">${esc(x)}</div>`).join("");
 }
@@ -647,7 +680,7 @@ $("toType").onclick=()=>{view.v=false;renderLog();save();$("inp").focus()};
 $("openSet").onclick=openSet;$("saveSet").onclick=saveSet;
 $("closeSet").onclick=()=>$("setDlg").classList.remove("open");
 $("clearKey").onclick=()=>{$("key").value="";cfg.key="";store.set("jtw-cfg",cfg);all()};
-$("testVoice").onclick=()=>{cfg.voice=$("voice").value;cfg.rate=+$("rate").value;speak("こんにちは。日本へようこそ。")};
+$("testVoice").onclick=()=>{cfg.voice=$("voice").value;cfg.rate=+$("rate").value;speak("こんにちは。日本へようこそ。");setTimeout(renderDiag,1500)};
 $("rate").oninput=()=>{$("rateV").textContent="x"+(+$("rate").value).toFixed(2)};
 $("mA").onchange=$("mP").onchange=()=>{$("keyFld").style.opacity=$("mA").checked?1:.55};
 for(const d of ["dlg","setDlg"])$(d).addEventListener("click",e=>{if(e.target.id===d)$(d).classList.remove("open")});
@@ -656,7 +689,13 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"){$("dlg").classList.
 /* ---------- boot ---------- */
 st=store.get("jtw-state",null);
 if(!st||typeof st.cur!=="number"||!SC[st.cur]||!Array.isArray(st.log)||st.mode!==cfg.mode||!Array.isArray(st.res))st=fresh(0);
-if(TTS){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
+if(TTS){
+  loadVoices();speechSynthesis.onvoiceschanged=loadVoices;
+  /* 안드로이드 크롬은 목소리 목록이 늦게 오거나 voiceschanged가 안 올 때가 있어 몇 번 다시 읽는다 */
+  let tries=0;const vt=setInterval(()=>{if(voices.length||++tries>10){clearInterval(vt);return}loadVoices()},500);
+  document.addEventListener("pointerdown",unlockTTS,{capture:true});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)stopSpeak()});
+}
 all();
 }
 </script>
