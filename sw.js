@@ -2,7 +2,7 @@
    - 앱 화면(index.html)은 인터넷이 되면 항상 새 버전을 받고, 끊기면 저장해 둔 버전으로 연다.
    - 아이콘 등 고정 파일과 글꼴은 저장해 두고 쓴다.
    - AI 대화(api.anthropic.com) 요청은 건드리지 않는다. */
-const VERSION = "jt-v1";
+const VERSION = "jt-v2";
 const SHELL = [
   "./",
   "./index.html",
@@ -20,7 +20,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== "jt-fonts").map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("jt-") && k !== VERSION && k !== "jt-fonts").map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
